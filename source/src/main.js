@@ -166,12 +166,23 @@ moveWindow(F[CX], F[CZ]);
 // them together (1 = 135 m): DET0 is the distance setting, and frame() draws it in further while tiles are late.
 const PIXMAX = 3840 * 2160, // auto never draws more than this (it was 2560 x 1440: an ultrawide window stayed at about 90%)
    PIXMIN = mob || LV > 1 ? 25e4 : 5e5, DET0 = VIEWD / 135;
-let W = 0, H = 0, DW = 0, DH = 0, pix = RESQ ? 1e9 : +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = DET0, lk = 1, lkT = 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3, dynFast = 1;
+let W = 0, H = 0, DW = 0, DH = 0, pix = RESQ ? 1e9 : +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = DET0, lk = 1, lkT = 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3, dynFast = 1, anisoOk = 0, anisoWait = 2, anisoQ = 0, anisoHz = false, anisoBad = 0;
 let passScene, passRays, passBlur, bgBlur, passPost, bgRays, bgPost, bloomPass = [], bloomBG = [], targets = [];
 const NB = LV > 1 ? 3 : 6; // levels of the bloom chain (Low: fewer, a tighter glow)
 // the frame rate setting: FT a frame's time (0: every frame the screen shows), DK auto resolution's budget against 60 fps
 const FT = [1000 / 30, 1000 / 60, 0][GFX[8]], DK = GFX[8] ? 1 : 2;
 let capT = 0; // when the last frame was due (frame() keeps to FT)
+// HDR: on a screen that shows more than white the last pass draws into a float canvas and leaves its lights above 1
+// (W_POSTF in shaders.js). HOK: the browser takes such a canvas; pP is the last pass in use, hdOn whether it is that one.
+let pP = pPost, pPostH = null, hdOn = 0, HOK = 0;
+const hdMq = matchMedia('(dynamic-range: high)');
+if (!OFF) try { const c = document.createElement('canvas').getContext('webgpu'); c.configure({ device, format: HDR, toneMapping: { mode: 'extended' } }); HOK = c.getConfiguration().toneMapping.mode === 'extended'; c.unconfigure(); } catch {}
+async function hdrSet() {
+  if (HDRO && HOK && !pPostH) pPostH = fullPipe(mod(W_POSTF(1)), HDR);
+  const p = await pPostH, on = HDRO && HOK && hdMq.matches ? 1 : 0;
+  if (on === hdOn) return;
+  hdOn = on; pP = on ? p : pPost; W = 0; resize();
+}
 function resize() {
   DW = max(2, round(canvas.clientWidth * devicePixelRatio)); DH = max(2, round(canvas.clientHeight * devicePixelRatio));
   const s = RESQ || min(1, sqrt(pix / (DW * DH)));
@@ -179,7 +190,7 @@ function resize() {
   if (w === W && h === H) return;
   dynN = dynG = dynGN = 0; dynT = -300; // let the new size settle before measuring again
   W = w; H = h; canvas.width = W; canvas.height = H;
-  if (!OFF) ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+  if (!OFF) ctx.configure(hdOn ? { device, format: HDR, alphaMode: 'opaque', toneMapping: { mode: 'extended' } } : { device, format: FMT, alphaMode: 'opaque' });
   for (const t of targets) t.destroy();
   const tMS = tex(AA > 1 ? W : 1, H, HDR, TU.RENDER_ATTACHMENT, { samples: AA }), tDp = tex(W, H, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { samples: AA });
   const tRes = tex(W, H, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay = tex(W >> 1, H >> 1, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay2 = tex(W >> 1, H >> 1, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
@@ -197,7 +208,7 @@ function resize() {
   passPost = { colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
   bgRays = device.createBindGroup({ layout: pRays.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sRep }, { binding: 2, resource: sCmp },
     { binding: 3, resource: tShadow.createView() }, { binding: 4, resource: (tWS || tWater).createView() }, { binding: 5, resource: vDp }, { binding: 6, resource: tVol.createView() }, { binding: 7, resource: sWrap }] });
-  bgPost = device.createBindGroup({ layout: pPost.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
+  bgPost = device.createBindGroup({ layout: pP.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
     { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp }] });
   bloomPass = []; bloomBG = [];
   // down: res -> b0 -> ... -> b5 ; up: b5 -> b4 (additive) ... -> b0
@@ -205,7 +216,7 @@ function resize() {
   for (let i = NB - 1; i > 0; i--) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i - 1], false)] }); bloomBG.push(blitBG(vBl[i])); }
   UB[52] = W; UB[54] = 1 / W; UB[55] = 1 / H;
 }
-resize();
+resize(); await hdrSet();
 addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- timing (GPU timestamp queries)
@@ -331,7 +342,7 @@ function render() {
   }
   // composite
   passPost.colorAttachments[0].view = (OFF ? tOff : ctx.getCurrentTexture()).createView();
-  r = e.beginRenderPass(passPost); r.setPipeline(pPost); r.setBindGroup(0, bgPost); r.draw(3); r.end();
+  r = e.beginRenderPass(passPost); r.setPipeline(pP); r.setBindGroup(0, bgPost); r.draw(3); r.end();
   if (slot) { e.resolveQuerySet(qs, 0, 2, qResolve, 0); e.copyBufferToBuffer(qResolve, 0, slot.b, 0, 16); }
   submitList[0] = e.finish();
   Q.submit(submitList);
@@ -372,6 +383,7 @@ function frame(now) {
   if (FT && !OFF) { if (now - capT < FT - 2) return; capT = max(capT + FT, now - FT); }
   const dtr = now - F[LAST]; F[LAST] = now;
   let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
+  if (dtr < 10.5) anisoQ++;
   // Dynamic resolution for 60 fps (30 with that frame rate chosen: DK doubles every limit): every second (0.4 s behind the menu, and until the first period at full pace) scale the load by k
   if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu || dynFast ? 400 : 1000))) {
     const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
@@ -387,9 +399,24 @@ function frame(now) {
     // from the GPU time alone: with every pixel drawn and the frame under half full they move out, up to 2.5 times,
     // and a frame that fills up brings them back before any pixels are given up.
     if (g && !OFF) { if (g > 8.5 * DK) { if (lkT > 1) { lkT = max(1, lkT * 7 * DK / g); if (k < 1) k = 1; } } else if (g < 6 * DK && pix >= top && lkT < 2.5) lkT = min(2.5, lkT * 1.15); }
+    // Filtering on Auto: too slow = a step less of it, and the pixels are left alone this time; room to spare with the
+    // resolution whole (or set by hand) = a step back, after a wait that doubles each time a step had to be taken
+    // away again (or the two would take turns for ever).
+    // The mark for the filtering is 95 frames a second. It can be told only on a screen that shows more (anisoHz: a
+    // period with over a quarter of its frames quicker than 10.5 ms has been seen) and with Frame rate on Max; then
+    // two slow periods in a row, one at the start, take a step away, and none comes back while slow.
+    // (with Frame rate 60 the mark is 59 frames a second, with 30 it is 29)
+    if (anisoQ * 4 > dynN) anisoHz = true;
+    const lim95 = FT ? (DK > 1 ? 1000 / 29 : 1000 / 59) : anisoHz ? 10.53 : 0, slow95 = lim95 > 0 && a > lim95;
+    if (!slow95) anisoBad = 0;
+    if (anisoAuto && !BENCH && !OFF) {
+      if (slow95 && anisoNow > 0 && k >= 0.97) { if (dynFast || ++anisoBad > 1) { anisoStep(-1); anisoBad = 0; anisoOk = 0; anisoWait = min(anisoWait * 2, 64); } k = min(k, 1); }
+      else if (k < 0.97 && anisoNow > 0) { anisoStep(-1); k = 1; anisoOk = 0; anisoWait = min(anisoWait * 2, 64); }
+      else if (k > 1.03 && !slow95 && anisoNow < anisoTop && (RESQ || pix >= top) && ++anisoOk > anisoWait) { anisoStep(1); k = 1; anisoOk = 0; }
+    }
     if (!RESQ) { pix = min(pix, top) * k; pix = pix < PIXMIN ? PIXMIN : pix > top ? top : pix; }
     if (was !== pix) keep('abyssal', [LV, pix < top ? pix | 0 : '']); // nothing kept at full resolution
-    dynN = dynT = dynG = dynGN = 0; RESQ || resize();
+    dynN = dynT = dynG = dynGN = anisoQ = 0; RESQ || resize();
   }
   lk += lkT > lk ? min(lkT - lk, dt * 0.2) : max(lkT - lk, -dt * 0.6); // (eased, so the detail does not arrive in steps)
   F[TIME] += dt;
@@ -573,14 +600,19 @@ bDive.onclick = go; $('o').onclick = () => ui(true);
 // world's buffers). Picking a detail level marks the settings that level comes with; a dot on the Graphics and World
 // tabs says they hold choices not applied yet.
 {
-  const yr = [...$('y').querySelectorAll('p')], wr = [...document.querySelectorAll('#yw p:not(.h)')];
-  const was = [2 - LV, WQ, ...GFX, ...WORLD], pick = was.slice(), rows = [yr[0], wr[0], yr[2], yr[3], ...yr.slice(5), yr[1], yr[4], ...wr.slice(1)], G = 2 + GFX.length;
+  const yr = [...$('y').querySelectorAll('p:not(.h)')], wr = [...document.querySelectorAll('#yw p:not(.h)')];
+  const was = [2 - LV, WQ, ...GFX, ...WORLD], pick = was.slice(), rows = [yr[0], wr[0], yr[2], yr[3], yr[5], yr[6], yr[7], yr[9], yr[10], yr[1], yr[4], yr[8], ...wr.slice(1)], G = 2 + GFX.length;
   const ch = (f) => pick.some((v, k) => v !== was[k] && f(k));
   const mark = () => {
     rows.forEach((r, k) => r.querySelectorAll('button').forEach((b, i) => { b.className = i === pick[k] ? 'on' : ''; }));
     $('x').classList.toggle('ch', ch((k) => !k || (k > 1 && k < G))); $('xw').classList.toggle('ch', ch((k) => k === 1 || k >= G));
   };
-  rows.forEach((r, k) => r.querySelectorAll('button').forEach((b, i) => { b.onclick = () => { pick[k] = i; if (!k) pick.splice(2, GFX.length, ...gdef(2 - i)); mark(); }; }));
+  rows.forEach((r, k) => r.querySelectorAll('button').forEach((b, i) => { b.onclick = () => {
+    pick[k] = i;
+    // Filtering (the last of GFX) is taken and kept at once, the other rows as they are in use
+    if (k === G - 1) { was[k] = i; anisoSet(i); keep('abyssalGfx', was.slice(2, G).join()); }
+    if (!k) pick.splice(2, GFX.length, ...gdef(2 - i)); mark();
+  }; }));
   // The tabs (Controls, Graphics, World, Sound) and the creature button: each opens its pane under the tabs (a tab is
   // lit while it is open, the creature button ringed; pressed again, it leads back to Controls).
   const panes = ['kp', 'y', 'yw', 'ys', 'cp'], tabs = ['xc', 'x', 'xw', 'xs', 'cb'];
@@ -615,6 +647,12 @@ bDive.onclick = go; $('o').onclick = () => ui(true);
   const hmark = () => { hb.forEach((b, i) => { b.className = i === HUD ? 'on' : ''; }); $('so').style.visibility = $('hu').style.visibility = HUD ? '' : 'hidden'; };
   hb.forEach((b, i) => { b.onclick = () => { HUD = i; keep('abyssalHud', i); hmark(); }; });
   hmark();
+  // the Graphics panel's last row, HDR: there only on a screen (and in a browser) that has it, taken at once
+  const db = [...$('hd').querySelectorAll('button')];
+  const dmark = () => { $('hd').hidden = !(HOK && hdMq.matches); db.forEach((b, i) => { b.className = i === HDRO ? 'on' : ''; }); };
+  db.forEach((b, i) => { b.onclick = () => { HDRO = i; keep('abyssalHdr', i); dmark(); hdrSet(); }; });
+  hdMq.onchange = () => { dmark(); hdrSet(); };
+  dmark();
   mark();
 }
 // a phone's Scheme row: taken at once, and the rows under it say how that way works, a gesture a row

@@ -32,7 +32,7 @@ const WATERQ = [
   { sig: '.019, .0079, .0062', kd: '.056, .0180, .0125', col: '.08, .44, 1.08', amb: '.14, .48, 1.0', zs: 0.36 },
 ][WQ];
 // graphics settings: each one follows the detail level until it is set by hand in the menu's graphics panel.
-// localStorage.abyssalGfx = "distance,resolution,plants,shadows,smoothing,rays,animal shadows,surface,frame rate", an option's number or empty.
+// localStorage.abyssalGfx = "distance,resolution,plants,shadows,smoothing,rays,animal shadows,surface,frame rate,filtering", an option's number or empty.
 //   distance   0 near (80 m), 1 medium (105 m), 2 far (135 m): where the water's haze closes over everything
 //   resolution 0 auto (tuned for 60 fps), 1 50%, 2 75%, 3 100% of the window's pixels
 //   plants     0 sparse (every 4th leaf, glint and pebble), 1 medium (every 2nd), 2 dense; of these Medium keeps 3 of 4 leaves and Low every 2nd (gen.js)
@@ -42,12 +42,19 @@ const WATERQ = [
 //   animal shadows  0 off, 1 few (the 8 creatures that matter most to the view), 2 all (24)
 //   surface    0 flat (a level sheet with a moving water texture), 1 waves (a simulated sea, waves.js); flat on Low
 //   frame rate 0 30 a second (Low), 1 60 (Medium), 2 as many as the screen shows (High); auto resolution aims for 30 with the first, else for 60
+//   filtering  anisotropic filtering of the textures read with the repeating sampler (the ground's detail, the water's
+//              texture, the waves of the surface): 0 off, 1 2x, 2 4x, 3 8x, 4 16x, 5 auto (every level's choice). Auto starts
+//              at the level's most (anisoTop: 4x High, 2x Medium, off on Low); main.js's frame
+//              time watch takes it down a step when frames are slow, before it takes pixels away, and gives it back when
+//              the resolution is whole again. Taken at once (anisoSet in gpu.js)
 let GS = []; try { GS = (localStorage.abyssalGfx || '').split(','); } catch {}
 if (bad) { GS = []; keep('abyssalGfx', ''); } // the last load crashed: back to the level's own settings
 const gset = (i, n, d) => (GS[i] !== undefined && GS[i] !== '' && +GS[i] >= 0 && +GS[i] < n ? +GS[i] : d);
-const gdef = (lv) => [2 - lv, 0, 2 - lv, 2 - lv, lv ? 0 : 1, 2 - lv, 2 - lv, lv > 1 ? 0 : 1, 2 - lv]; // what a detail level picks: Low the least of everything, Medium the middle (waves, no smoothing), High the most
-const GFX = gdef(LV).map((d, i) => gset(i, [3, 4, 3, 3, 2, 3, 3, 2, 3][i], d));
+const gdef = (lv) => [2 - lv, 0, 2 - lv, 2 - lv, lv ? 0 : 1, 2 - lv, 2 - lv, lv > 1 ? 0 : 1, 2 - lv, 5]; // what a detail level picks: Low the least of everything, Medium the middle (waves, no smoothing), High the most
+const GFX = gdef(LV).map((d, i) => gset(i, [3, 4, 3, 3, 2, 3, 3, 2, 3, 6][i], d));
 const VIEWD = [80, 105, 135][GFX[0]], RESQ = [0, 0.5, 0.75, 1][GFX[1]];
+const ANISOS = [1, 2, 4, 8, 16], anisoTop = 2 - LV;
+let anisoAuto = GFX[9] > 4, anisoNow = anisoAuto ? anisoTop : GFX[9];
 const THIN = 4 >> GFX[2], SHADOW = 1024 << GFX[3], AA = GFX[4] ? 4 : 1, WATER = LV > 1 ? 256 : 512, RAYN = [2, 12, 34][GFX[5]], CSN = [0, 8, 24][GFX[6]];
 // the simulated waves (waves.js): WC cascades of WN x WN samples (WN = 2 ^ WLOG), patches of WL metres, a sea that
 // repeats after WLOOP seconds and runs at WSPD of its real speed (calmer light on the ground)
@@ -74,6 +81,9 @@ const DAYQ = [
 // What is shown over the scene (the last row of the World panel): localStorage.abyssalHud, 0 off or 1 on. It is the sonar
 // and, at the bottom left, the creature's name, its bars and the messages. It takes effect at once.
 let HUD = 1; try { if (localStorage.abyssalHud === '0') HUD = 0; } catch {}
+// HDR (the last row of the Graphics panel, shown on a screen that has it): localStorage.abyssalHdr, 0 off or 1 on.
+// It takes effect at once (hdrSet in main.js).
+let HDRO = 0; try { if (localStorage.abyssalHdr === '1') HDRO = 1; } catch {}
 // Sound settings (the menu's sound panel): localStorage.abyssalSnd = "volume,water,music,sea life,gurgling", each
 // 0 off, 1 low, 2 medium, 3 high. Water: rumble, surface wash, rush. Music: the drone and the chimes. Sea life: the
 // stock bubbles and the distant whale calls. Gurgling: the players' creatures. They take effect at once.

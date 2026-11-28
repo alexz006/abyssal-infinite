@@ -78,7 +78,8 @@ const buf = (data, usage) => { const b = device.createBuffer({ size: (data.byteL
 const tex = (w, h, format, usage, o = {}) => device.createTexture({ size: [w, h, o.d || 1], format, usage, mipLevelCount: o.mips || 1, sampleCount: o.samples || 1, dimension: o.d ? '3d' : '2d' });
 
 // ---------------------------------------------------------------- static resources
-const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: [8, 4, 1][LV] });
+const mkRep = () => device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: ANISOS[anisoNow] });
+let sRep = mkRep(); // (made anew by the Filtering row, see anisoSet below)
 const sClamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 // the world textures and the shadow map wrap around (see stream.js)
 const sWrap = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear' });
@@ -111,7 +112,11 @@ const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
   { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() },
   ...(tWD ? [{ binding: 9, resource: tWD.createView() }, { binding: 10, resource: tWS.createView() }] : [])] });
-const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
+let bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
+// the Filtering row (quality.js): a new sampler and the two bind groups that read through it with the screen's own
+// mip levels (the shafts pick theirs by hand, so they keep the old one). anisoStep: a step down or up, 0 = only made anew
+function anisoStep(dir) { anisoNow += dir; sRep = mkRep(); bg0 = mkBG0(ubo, tShadow); bg0s = mkBG0(uboS, tDummy); }
+function anisoSet(i) { anisoAuto = i > 4; anisoNow = anisoAuto ? anisoTop : i; anisoStep(0); }
 const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 
 const bglBlit = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }, { binding: 1, visibility: SS.FRAGMENT, sampler: {} }] });

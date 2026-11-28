@@ -118,7 +118,7 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 #sc > * { display: grid; gap: .8rem; align-content: start; } #sc > [hidden] { display: none; }
 /* (the rail in the area's right margin, beside what scrolls) */
 #rl { position: absolute; top: 1rem; bottom: 1rem; right: .1rem; width: .8rem; border-radius: 9em; background: #7ff3ff1a; touch-action: none; cursor: pointer; }
-#rl[hidden] { display: none; }
+#rl[hidden], #hd[hidden] { display: none; }
 #rt { position: absolute; left: .15rem; right: .15rem; border-radius: 9em; background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: 0 0 1rem #19c3d6aa; cursor: grab; }
 
 /* a setting: its name, then one switch of its options across the row (a plate, the chosen option lit in it), every
@@ -288,8 +288,10 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
       <p><span>Plants</span><i><button>Sparse</button><button>Medium</button><button>Dense</button></i></p>
       <p><span>Shadows</span><i><button>Low</button><button>Medium</button><button>High</button></i></p>
       <p><span>Smoothing</span><i><button>Off</button><button>4x</button></i></p>
+      <p><span>Filtering</span><i><button>Off</button><button>2x</button><button>4x</button><button>8x</button><button>16x</button><button>Auto</button></i></p>
       <p><span>Light rays</span><i><button>Off</button><button>Low</button><button>High</button></i></p>
       <p><span>Animal shadows</span><i><button>Off</button><button>Few</button><button>All</button></i></p>
+      <p class=h id=hd hidden><span>HDR</span><i><button>Off</button><button>On</button></i></p>
     </div>
     <div id=yw hidden>
       <p id=v><span>Water</span><i><button>Lagoon</button><button>Clear</button><button>Crystal</button></i></p>

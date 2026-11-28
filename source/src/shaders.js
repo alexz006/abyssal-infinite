@@ -1187,7 +1187,8 @@ const W_RBLUR = W_FS + /*wgsl*/`
 `;
 
 // ---------------------------------------------------------------- final composite
-const W_POST = S_G + W_FS + /*wgsl*/`
+// the last pass. hd: for an HDR screen, where the lights the curve presses flat are lifted above white again (up to 4 times)
+const W_POSTF = (hd) => S_G + W_FS + /*wgsl*/`
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var sC: sampler;
 @group(0) @binding(2) var tS: texture_2d<f32>;
@@ -1217,14 +1218,17 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c *= g.mis.x;
   let q = uv - .5;
   c *= 1. - dot(q, q) * .55;
+  ${hd ? 'let hl = dot(c, vec3f(.2126, .7152, .0722));' : ''}
   c = tmap(c);
   let l0 = dot(c, vec3f(.2126, .7152, .0722));
   let l = mix(l0, l0 * l0 * (3. - 2. * l0), .55);
   c *= l / max(l0, 1e-4);
   c = mix(c, vec3f(l), ss(.55, 1., l) * .1);
   c = mix(vec3f(l), c, .93) + vec3f(.008, .002, 0.);
+  ${hd ? 'let hk = max(hl - .8, 0.) / (hl + 1.2); c *= 1. + 3. * hk * hk;' : ''}
   c = pow(max(c, vec3f(0.)), vec3f(1. / 2.2));
   let n = ign(fc.xy) + ign(fc.xy + 37.) - 1.;
   return vec4f(c + n / 255., 1.);
 }
 `;
+const W_POST = W_POSTF(0);

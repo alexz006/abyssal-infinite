@@ -201,6 +201,15 @@ keeps your place (`localStorage.abyssalAt`, `keepAt` and `back` in `source/src/m
 page opens the sea is built there; key `1` takes you home. They are
 stored in `localStorage.abyssalGfx` (see `source/src/quality.js`).
 
+Two rows take effect at once, with no reload. **Filtering** is the anisotropic filtering of the ground's detail, the
+water's texture and the waves of the surface: Off, 2x, 4x, 8x, 16x or Auto (every level's choice). Auto starts at 4x
+on High and 2x on Medium (off on Low); when frames are slow it gives up a step of filtering before any pixels, and
+takes it back last, once the resolution is whole again (`anisoTop` in `quality.js`, `anisoSet` in `gpu.js`, the
+frame time watch in `main.js`). **HDR** is shown only on a screen and in a browser that have it: the last pass then
+draws into a float canvas and the brightest lights (the sun through the surface, glints, glowing creatures) go above
+white, up to 4 times; the rest of the picture stays as it is (`W_POSTF` in `shaders.js`, `hdrSet` in `main.js`,
+`localStorage.abyssalHdr`).
+
 **Surface** chooses what the sea looks like from below. **Flat** is a level sheet whose
 ripples come from a moving water texture. **Waves** (the default on Medium and High) runs a simulated sea on the GPU every frame and draws the
 surface from it: an FFT ocean (a wind sea plus swell, three cascades of 128 x 128 samples over patches of 89, 17.3
